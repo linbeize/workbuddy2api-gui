@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,6 +82,9 @@ func (s *Server) Handler() http.Handler {
 	// ── 请求统计（按模型聚合，数据源为网关 /v1/stats）─────
 	mux.HandleFunc("GET /api/stats", s.handleStats)
 	mux.HandleFunc("POST /api/stats/reset", s.handleStatsReset)
+	// ── 定时任务执行记录（签到 / 旅行 / 保活）─────────────
+	mux.HandleFunc("GET /api/records", s.handleRecords)
+	mux.HandleFunc("POST /api/records/run", s.handleRunTask)
 	// 官方价格表编辑（统计页换算用）
 	mux.HandleFunc("PUT /api/pricing", s.handlePricingUpdate)
 	mux.HandleFunc("DELETE /api/pricing/{model}", s.handlePricingDelete)
@@ -529,6 +533,56 @@ func (s *Server) handlePricingDelete(w http.ResponseWriter, r *http.Request) {
 type modelView struct {
 	gateway.Model
 	Promotions []upstream.ModelPromotion `json:"promotions,omitempty"`
+}
+
+// handleRecords 透传网关的定时任务执行记录。
+func (s *Server) handleRecords(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := 200
+	if v := q.Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	rec, err := s.svc.Gateway().Records(r.Context(), gateway.RecordsOptions{
+		Kind:  q.Get("kind"),
+		UID:   q.Get("uid"),
+		Limit: limit,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+// handleRunTask 手动触发定时任务（会真实调用上游，受只读模式约束）。
+func (s *Server) handleRunTask(w http.ResponseWriter, r *http.Request) {
+	if err := s.svc.EnsureWritable(); err != nil {
+		writeError(w, err)
+		return
+	}
+	var req struct {
+		Kind string `json:"kind"`
+	}
+	if r.ContentLength > 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON"})
+			return
+		}
+	}
+	if req.Kind == "" {
+		req.Kind = "checkin"
+	}
+	if err := s.svc.Gateway().RunTask(r.Context(), req.Kind); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"kind":    req.Kind,
+		"message": "已触发 " + req.Kind + "，稍后刷新即可看到结果",
+	})
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {

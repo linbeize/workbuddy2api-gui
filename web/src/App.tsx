@@ -7,6 +7,7 @@ import { Alert, Spinner } from './ui'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import StatsPage from './pages/StatsPage'
+import RecordsPage from './pages/RecordsPage'
 import Models from './pages/Models'
 import Credits from './pages/Credits'
 import Accounts from './pages/Accounts'
@@ -19,6 +20,7 @@ const NAV = [
   { to: '/', label: '仪表盘', icon: '📊', end: true },
   { to: '/accounts', label: '账号管理', icon: '👥' },
   { to: '/stats', label: '请求统计', icon: '📈' },
+  { to: '/records', label: '执行记录', icon: '📜' },
   { to: '/models', label: '模型与倍率', icon: '🧮' },
   { to: '/credits', label: '积分到期', icon: '💎' },
   { to: '/login', label: '添加账号', icon: '➕' },
@@ -147,6 +149,7 @@ function Shell({
           <Route path="/" element={<Dashboard />} />
           <Route path="/accounts" element={<Accounts session={session} />} />
           <Route path="/stats" element={<StatsPage session={session} />} />
+          <Route path="/records" element={<RecordsPage session={session} />} />
           <Route path="/models" element={<Models />} />
           <Route path="/credits" element={<Credits />} />
           <Route path="/login" element={<LoginWizard session={session} onDone={onSessionRefresh} />} />

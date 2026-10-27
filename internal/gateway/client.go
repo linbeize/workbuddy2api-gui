@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -525,6 +526,99 @@ func (c *Client) ResetStats(ctx context.Context) error {
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("重置统计失败（HTTP %d）: %s", resp.StatusCode, truncate(string(raw), 200))
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// 定时任务执行记录（/v1/records）
+// ---------------------------------------------------------------------------
+
+// RecordEntry 一条执行记录（与网关 record.Entry 对应）。
+type RecordEntry struct {
+	At       time.Time `json:"at"`
+	Kind     string    `json:"kind"` // checkin / travel / keepalive
+	UID      string    `json:"uid"`
+	Nickname string    `json:"nickname,omitempty"`
+	Status   string    `json:"status"` // ok / skipped / failed
+	Action   string    `json:"action,omitempty"`
+	Message  string    `json:"message,omitempty"`
+	Reward   int64     `json:"reward,omitempty"`
+	Credits  int64     `json:"credits"`
+}
+
+// RecordSummary 执行记录汇总。
+type RecordSummary struct {
+	Total       int            `json:"total"`
+	ByKind      map[string]int `json:"by_kind"`
+	ByStatus    map[string]int `json:"by_status"`
+	LatestAt    *time.Time     `json:"latest_at,omitempty"`
+	TodayReward int64          `json:"today_reward"`
+	TodayOK     int            `json:"today_ok"`
+	TodayFailed int            `json:"today_failed"`
+}
+
+// Records 执行记录查询结果。
+type Records struct {
+	Enabled bool          `json:"enabled"`
+	Message string        `json:"message,omitempty"`
+	Items   []RecordEntry `json:"items"`
+	Total   int           `json:"total"`
+	Stored  int           `json:"stored"`
+	Summary RecordSummary `json:"summary"`
+	Now     time.Time     `json:"now"`
+}
+
+// RecordsOptions 执行记录查询参数。
+type RecordsOptions struct {
+	Kind  string // checkin / travel / keepalive（空=全部）
+	UID   string
+	Limit int
+}
+
+// Records 拉取定时任务执行记录。
+func (c *Client) Records(ctx context.Context, opt RecordsOptions) (*Records, error) {
+	q := url.Values{}
+	if opt.Kind != "" {
+		q.Set("kind", opt.Kind)
+	}
+	if opt.UID != "" {
+		q.Set("uid", opt.UID)
+	}
+	if opt.Limit > 0 {
+		q.Set("limit", strconv.Itoa(opt.Limit))
+	}
+	path := "/v1/records"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	resp, err := c.do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("网关 /v1/records 返回 HTTP %d: %s", resp.StatusCode, truncate(string(raw), 200))
+	}
+	var out Records
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("解析执行记录失败: %w", err)
+	}
+	return &out, nil
+}
+
+// RunTask 手动触发一次定时任务（checkin / keepalive / travel）。
+func (c *Client) RunTask(ctx context.Context, kind string) error {
+	body, _ := json.Marshal(map[string]string{"kind": kind})
+	resp, err := c.do(ctx, http.MethodPost, "/v1/records/run", body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("触发失败（HTTP %d）: %s", resp.StatusCode, truncate(string(raw), 200))
 	}
 	return nil
 }

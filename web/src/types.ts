@@ -495,3 +495,39 @@ export interface StatsResponse {
   unpriced: string[] | null
   pricing: PricingTable
 }
+
+/** 定时任务执行记录（签到 / 旅行 / 保活）。 */
+export interface RecordEntry {
+  at: string
+  kind: 'checkin' | 'travel' | 'keepalive'
+  uid: string
+  nickname?: string
+  status: 'ok' | 'skipped' | 'failed'
+  action?: string
+  message?: string
+  reward?: number
+  /** 任务后的余额；-1 表示未知 */
+  credits: number
+}
+
+/** 执行记录汇总。 */
+export interface RecordSummary {
+  total: number
+  by_kind: Record<string, number>
+  by_status: Record<string, number>
+  latest_at?: string
+  today_reward: number
+  today_ok: number
+  today_failed: number
+}
+
+/** /api/records 响应。 */
+export interface RecordsResponse {
+  enabled: boolean
+  message?: string
+  items: RecordEntry[] | null
+  total: number
+  stored: number
+  summary: RecordSummary
+  now: string
+}

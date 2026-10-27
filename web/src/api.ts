@@ -10,6 +10,7 @@ import type {
   OpResult,
   Overview,
   SessionInfo,
+  RecordsResponse,
   StatsResponse,
   SystemInfo,
   TaskListResponse,
@@ -139,6 +140,17 @@ export const api = {
     return get<StatsResponse>(`/api/stats${qs ? `?${qs}` : ''}`)
   },
   resetStats: () => post<{ ok: boolean; message: string }>('/api/stats/reset'),
+  // 定时任务执行记录（签到 / 旅行 / 保活）
+  records: (opt?: { kind?: string; uid?: string; limit?: number }) => {
+    const q = new URLSearchParams()
+    if (opt?.kind) q.set('kind', opt.kind)
+    if (opt?.uid) q.set('uid', opt.uid)
+    if (opt?.limit) q.set('limit', String(opt.limit))
+    const qs = q.toString()
+    return get<RecordsResponse>(`/api/records${qs ? `?${qs}` : ''}`)
+  },
+  runTask: (kind: string) =>
+    post<{ ok: boolean; kind: string; message: string }>('/api/records/run', { kind }),
   // 官方价格表编辑
   savePrice: (p: {
     model: string
